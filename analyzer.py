@@ -77,6 +77,87 @@ def load_blocklist(path=None):
 
 BLOCKLIST = load_blocklist()
 
+def detect_weak_patterns(password: str) -> list[str]:
+    reasons = []
+    normalized = password.casefold()
+
+    # Проверка на повторение одного символа
+    if len(set(normalized)) == 1:
+        reasons.append("Пароль состоит из повторяющегося символа")
+        return reasons
+
+    # Проверка на повторение короткого шаблона
+    max_period = min(8, len(normalized) // 2)
+
+    for period in range(1, max_period + 1):
+        if all(
+            normalized[i] == normalized[i % period]
+            for i in range(period, len(normalized))):
+            reasons.append(f"Пароль содержит повторяющийся шаблон " f"«{password[:period]}»")
+            break
+
+    # Проверка повторяющихся блоков внутри пароля
+# Проверка повторяющихся блоков внутри пароля
+    found = False
+
+    for period in range(2, 9):
+        for start in range(len(normalized) - period * 2 + 1):
+            fragment = normalized[start:start + period]
+            next_fragment = normalized[start + period:start + period * 2]
+
+            if fragment == next_fragment:
+                reasons.append(f"Обнаружен повторяющийся блок: «{fragment}»")
+                found = True
+                break
+
+        if found:
+            break
+
+    for i in range(len(normalized) - 3):
+        fragment = normalized[i:i + 4]
+
+        if len(set(fragment)) == 1:
+            reasons.append(f"Обнаружено повторение символа: {fragment}")
+
+    return reasons
+
+def detect_sequences(password: str) -> list[str]:
+    reasons = []
+
+    sequences = [
+        "0123456789",
+        "9876543210",
+        "abcdefghijklmnopqrstuvwxyz",
+        "zyxwvutsrqponmlkjihgfedcba"
+    ]
+
+    keyboard_patterns = [
+    "qwerty",
+    "asdfgh",
+    "zxcvbn",
+    "йцукен",
+    "фывапр",
+    "ячсмить"
+    ]
+
+    normalized = password.casefold()
+
+    for sequence in sequences:
+        for i in range(len(sequence) - 3):
+            fragment = sequence[i:i + 4]
+
+            if fragment in normalized:
+                reasons.append(
+                    f"Обнаружена последовательность: {fragment}"
+                )
+    for pattern in keyboard_patterns:
+        if pattern in normalized:
+            reasons.append(
+                f"Обнаружен клавиатурный шаблон: {pattern}"
+            )
+
+    return reasons
+
 def humanize_time(seconds: float) -> str:  #человекочитаемое время
     if seconds < 1:
         return "мгновенно"
@@ -106,6 +187,11 @@ def analyze_password(password: str, generator_settings: dict |None=None) -> dict
     crack_time_display = humanize_time(crack_time)
     reasons = []
     length = len(password)
+    pattern_reasons = detect_weak_patterns(password)
+    reasons.extend(pattern_reasons)
+    effective_score = 0 if pattern_reasons else zxcvbn_score
+    sequence_reasons = detect_sequences(password)
+    reasons.extend(sequence_reasons)
     if length < 16:
         reasons.append(f'длина {length} < 16')
     elif length > 64:
@@ -118,19 +204,19 @@ def analyze_password(password: str, generator_settings: dict |None=None) -> dict
         if is_blocklisted:
             reasons.append("Найден в BLOCKLIST")
 
-    if zxcvbn_score == 0:
+    if effective_score == 0:
         verdict = 'Очень слабый'
         percent = 0
-    elif zxcvbn_score == 1:
+    elif effective_score == 1:
         verdict = 'Слабый'
         percent = 25
-    elif zxcvbn_score == 2:
+    elif effective_score == 2:
         verdict = 'Средний'
         percent = 50
-    elif zxcvbn_score == 3:
+    elif effective_score == 3:
         verdict = 'Сильный'
         percent = 75
-    elif zxcvbn_score == 4:
+    else:
         verdict = 'Очень сильный'
         percent = 100
 
@@ -141,7 +227,13 @@ def analyze_password(password: str, generator_settings: dict |None=None) -> dict
         search_space = None
         search_space_bits = None
 
+    if effective_score <= 1 and not pattern_reasons:
+        reasons.append("Оценка криптостойкости слишком низкая")
+
+    effective_score = 0 if pattern_reasons or sequence_reasons else zxcvbn_score
+
     valid = len(reasons) == 0
+
     return {
         'valid': valid,
         'verdict': verdict,
