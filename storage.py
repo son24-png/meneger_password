@@ -209,6 +209,23 @@ def load_vault(master_password: str) -> tuple[list[dict[str, str]], bytes, bytes
 
     return entries, salt, key 
 
+def change_master_password(old_password: str, new_password: str) -> tuple[list[dict[str, str]], bytes, bytes]:
+
+    if not isinstance(new_password, str) or not new_password:
+        raise ValueError("Новый мастер-пароль не должен быть пустым")
+
+    # Открываем хранилище старым паролем
+    entries, old_salt, old_key = load_vault(old_password)
+
+    # Создаём новую соль и новый ключ
+    new_salt = generate_salt()
+    new_key = derive_key(new_password, new_salt)
+
+    # Сохраняем записи с новым ключом
+    save_vault(entries, new_key, new_salt)
+
+    return entries, new_salt, new_key
+
 def create_vault(master_password: str) -> tuple[list[dict[str, str]], bytes, bytes]:
     if vault_path.exists():
         raise FileExistsError("Хранилище уже существует")
